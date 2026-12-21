@@ -1,4 +1,4 @@
-﻿/* =============================================================
+/* =============================================================
    升达百事星 · 知识库与运行逻辑
    —— 数据条目：app.js 顶部 DATA.cats / DATA.items
    —— 想补充答案：往 DATA.items 里照格式加一条即可
@@ -1733,49 +1733,31 @@ function renderMiss(){
 }
 
 /* =============================================================
-   可选：接入 OpenAI 兼容的在线大模型（默认关闭，只用本地知识库）
+   底层接入 TeleAI MaaS（xing4.1-preview）：接口、模型、Key 全部写死，
+   使用者无需任何配置。TeleAI 官方接口未开放浏览器 CORS，因此：
+   - 本机「AI 网关」(127.0.0.1:8650) 可达时自动走网关转发（AI 全功能）
+   - 网关未启动时直连公网（浏览器可能拦截，静默降级为本地知识库回答）
 ============================================================= */
-const AI_KEY = 'sd_ai_v2';
-/* v2 起不再默认接入任何模型：换新存储键，旧版残留配置（含早期保存的 Key）
-   一律不读取，并清掉旧键，保证新文件打开时永远是“本地知识库”。 */
-(function dropOldStore(){
-  try{ localStorage.removeItem('sd_ai'); }catch(e){}
+const TELEAI_URL = 'https://api-maas.teleai.com.cn/v1/chat/completions';
+const TELEAI_MODEL = 'xing4.1-preview';
+const TELEAI_KEY = 'sk-rya8HDaXLb0PrH3VE9DVsGB1h8YpIHiKCvfcgbTGNx7wvTMI5DUj';
+const GATEWAY_URL = 'http://127.0.0.1:8650/v1/chat/completions';
+let _aiUrl = TELEAI_URL;   /* 探测到本机网关后自动切换 */
+(function probeGateway(){
+  const ctrl = new AbortController();
+  const t = setTimeout(()=>{ try{ ctrl.abort(); }catch(e){} }, 1600);
+  fetch('http://127.0.0.1:8650/health', {signal: ctrl.signal})
+    .then(r=> r.ok ? r.json() : null)
+    .then(d=>{
+      clearTimeout(t);
+      if(d && d.ok){ _aiUrl = GATEWAY_URL; }
+      refreshAIStatus();
+    })
+    .catch(()=>{ clearTimeout(t); });
 })();
-/* 留给使用者的接口位：任何兼容 OpenAI 的 /v1/chat/completions 接口都能填。
-   示例：
-     https://api.deepseek.com/v1/chat/completions
-     https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions
-     http://127.0.0.1:11434/v1/chat/completions   (本机 Ollama)
-   页面默认不启用，只用内置知识库；填好地址和 Key 才会走大模型。 */
-const AI_ENDPOINT_HINT = 'http://127.0.0.1:11434/v1/chat/completions';
-/* =============================================================
-   模型接入位（文件内不内置任何 Key，合规分发）：任何电脑打开网页，
-   在「AI 接入」面板填一次自己的 Key 即可用（Key 只存该电脑浏览器）。
-   默认预设：硅基流动 + Qwen/Qwen3-8B。不填 Key 时完全走内置知识库。
-   注意：以下只有接口地址和模型名，不含 Key。 */
-const DEFAULT_URL = 'https://api.siliconflow.cn/v1/chat/completions';
-const DEFAULT_MODEL = 'Qwen/Qwen3-8B';
 function getAI(){
-  let c = {};
-  try{ c = JSON.parse(sessionStorage.getItem(AI_KEY)||'{}') || {}; }catch(e){ c = {}; }
-  if(c.enabled===undefined) c.enabled = false;
-  return c;
+  return { enabled:true, url:_aiUrl, model:TELEAI_MODEL, key:TELEAI_KEY, local:false };
 }
-function setAI(cfg){ try{ sessionStorage.setItem(AI_KEY, JSON.stringify(cfg)); }catch(e){} }
-/* 安全：旧版把 Key 明文存在 localStorage，这里只一次性清掉旧版残留；
-   sessionStorage 是现行存储，刷新/导航不清，关浏览器才清空。 */
-(function dropLocalKey(){
-try{ localStorage.removeItem(AI_KEY); }catch(e){}
-})();
-/* 清掉上一版遗留的“本机网关”配置，避免旧设置干扰 */
-(function dropLegacyGateway(){
-  try{
-    const raw = localStorage.getItem(AI_KEY);
-    if(!raw) return;
-    const c = JSON.parse(raw) || {};
-    if(c.gateway || /:8650\b/.test(c.url||'')) localStorage.removeItem(AI_KEY);
-  }catch(e){}
-})();
 /* 把整个校内知识库压成速查表，一并交给模型做上下文，减少它凭空编造 */
 let _kbBrief = null;
 function kbBrief(){
@@ -1892,7 +1874,7 @@ const ctrl = new AbortController();
       method:'POST',
       headers: headers,
       body: JSON.stringify({
-        model: cfg.model || (isLocal ? 'qwen2.5:3b' : DEFAULT_MODEL),
+        model: cfg.model || TELEAI_MODEL,
         messages:[{role:'system',content:sys},{role:'user',content:user}],
         temperature: 0.35,
         max_tokens: isLocal ? 700 : 500,
@@ -2022,62 +2004,16 @@ function streamCard(opts){
   };
 }
 function refreshAIStatus(){
-  const cfg = getAI();
-  const isLocal = /127\.0\.0\.1|localhost/i.test(cfg.url||'');
-  const on = !!(cfg.enabled && cfg.url && (cfg.key || isLocal));
-  const searchOn = !!(cfg.searchOn && cfg.searchKey);
   const state = $('#aiState'), dot = $('#aiDot'), sub = $('#aiSub');
   if(!state) return;
-  state.textContent = on
-    ? (isLocal ? '本机模型已接入' : '在线模型已接入') + (searchOn ? ' · 联网' : '')
-    : (searchOn ? '联网搜索已开启' : '本地知识库');
-  dot.classList.toggle('on', on || searchOn);
-  sub.textContent = on
-    ? `${cfg.model || '模型'} · 回答会自动带上命中校内资料` + (searchOn ? '；实时问题会先联网搜索再回答' : '')
-    : (searchOn ? '实时问题会先联网搜索（博查），未接大模型时直接给搜索结果卡' : '还没接大模型，先用内置知识库作答；接大模型请点右上角⋮菜单里的「AI 接入」');
+  const viaGateway = _aiUrl === GATEWAY_URL;
+  state.textContent = '在线模型已接入';
+  dot.classList.add('on');
+  sub.textContent = viaGateway
+    ? 'xing4.1-preview（本机网关）· 回答自动带上命中校内资料'
+    : 'xing4.1-preview · 直连受限时自动用本地知识库回答';
 }
-/* 自动探测本机 Ollama（零配置、免费、可离线） */
-function probeLocal(timeout){
-  return new Promise(resolve=>{
-    let done = false;
-    const ctrl = new AbortController();
-    const t = setTimeout(()=>{ if(!done){ done=true; try{ctrl.abort();}catch(e){} resolve(null); } }, timeout||2500);
-    fetch('http://127.0.0.1:11434/api/tags', {signal: ctrl.signal})
-      .then(r=> r.ok ? r.json() : null)
-      .then(d=>{ if(done) return; done=true; clearTimeout(t); const m=((d&&d.models)||[])[0]; resolve(m?m.name:null); })
-      .catch(()=>{ if(done) return; done=true; clearTimeout(t); resolve(null); });
-  });
-}
-async function initLocalAI(){
-  /* 不做任何自动接入：不探测 Ollama、不读旧配置。
-     只有用户在「AI 接入」面板里显式保存过的配置才会生效。 */
-  refreshAIStatus();
-}
-function openAIModal(){
-  closeNavMenu();
-  rememberFocus();
-  const c = getAI();
-  $('#aiEnabled').checked = !!c.enabled;
-  /* 默认预填硅基流动 + Qwen3-8B：使用者只需粘贴自己的 Key */
-  $('#aiUrl').value = c.url || DEFAULT_URL;
-  $('#aiModel').value = c.model || DEFAULT_MODEL;
-  $('#aiKey').value = c.key || '';
-  $('#aiKey').placeholder = '粘贴你自己的硅基流动 API Key（sk-...）';
-  const se = $('#searchEnabled'), sk = $('#searchKey');
-  if(se) se.checked = !!c.searchOn;
-  if(sk){ sk.value = c.searchKey || ''; sk.placeholder = '粘贴博查开放平台的 API Key'; }
-  $('#aiTestMsg').textContent = '';
-  $('#aiTestMsg').className = 'ai-testmsg';
-  $('#aiModal').classList.add('open');
-  $('#aiModal').setAttribute('aria-hidden','false');
-  focusFirst('#aiModal');
-}
-function closeAIModal(){
-  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  $('#aiModal').classList.remove('open');
-  $('#aiModal').setAttribute('aria-hidden','true');
-  restoreFocus();
-}
+
 
 /* =============================================================
    安全阀：危机 / 人身危险识别（本地立即响应，不经过大模型）
@@ -2772,7 +2708,7 @@ function closeModal(){
   $('#modal').setAttribute('aria-hidden','true');
   restoreFocus();
 }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeModal(); closeAIModal(); closeCalm(); } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeModal(); closeCalm(); } });
 
 /* ================= 地图 ================= */
 let mapInited=false, mapScale=1, mapTX=0, mapTY=0, focusY=0.44, innerMapSrc='';
@@ -2957,140 +2893,8 @@ function clampPan(){
   mapTY=Math.max(-yMax,Math.min(yMax,mapTY));
 }
 
-/* ---------- AI 设置交互 ---------- */
-function aiMsg(text, cls){
-  const el = $('#aiTestMsg');
-  if(!el) return;
-  el.textContent = text;
-  el.className = 'ai-testmsg' + (cls ? ' ' + cls : '');
-}
-/* ---------- 右上角三点菜单（收纳 AI 接入入口） ---------- */
-function closeNavMenu(){
-  const nm = document.getElementById('navMenu');
-  if(nm && nm.classList.contains('open')){
-    nm.classList.remove('open');
-    const mb = document.getElementById('menuBtn');
-    if(mb) mb.setAttribute('aria-expanded','false');
-  }
-}
-(function(){
-  const nm = document.getElementById('navMenu');
-  const mb = document.getElementById('menuBtn');
-  if(!nm || !mb) return;
-  mb.addEventListener('click', (e)=>{
-    e.stopPropagation();
-    const open = nm.classList.toggle('open');
-    mb.setAttribute('aria-expanded', open ? 'true' : 'false');
-  });
-  document.addEventListener('click', (e)=>{
-    if(!nm.contains(e.target)) closeNavMenu();
-  });
-  document.addEventListener('keydown', (e)=>{
-    if(e.key === 'Escape') closeNavMenu();
-  });
-})();
-document.getElementById('openAI').addEventListener('click', openAIModal);
-$$('#aiModal [data-aiclose]').forEach(el=>el.addEventListener('click', closeAIModal));
-/* 常用接口一键预设：点一下填好地址＋模型名，只需再填 Key */
-const AI_PRESETS = {
-  sf:   { url:'https://api.siliconflow.cn/v1/chat/completions', model:'Qwen/Qwen3-8B' },
-  zhipu:{ url:'https://open.bigmodel.cn/api/paas/v4/chat/completions', model:'glm-4-flash' }
-};
-$$('#aiModal [data-preset]').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    const p = AI_PRESETS[btn.dataset.preset];
-    if(!p) return;
-    $('#aiUrl').value = p.url;
-    $('#aiModel').value = p.model;
-    $('#aiEnabled').checked = true;
-    $('#aiKey').focus();
-    aiMsg('已填好「' + btn.textContent + '」的地址和模型名，把你的 API Key 填到下面，再点「保存并启用」', 'ok');
-  });
-});
+/* isLocalUrl：判断接口是否指向本机（保留供 answer flow 使用） */
 function isLocalUrl(u){ return /127\.0\.0\.1|localhost/i.test(u||''); }
-const aiSaveBtn = $('#aiSave');
-if(aiSaveBtn) aiSaveBtn.addEventListener('click', ()=>{
-  const url = $('#aiUrl').value.trim() || 'http://127.0.0.1:11434/v1/chat/completions';
-  const local = isLocalUrl(url);
-  /* 在旧配置上合并保存：保留 searchUrl 等未在面板展示的字段 */
-  const c = getAI();
-  c.enabled = $('#aiEnabled').checked;
-  c.url = url;
-  c.model = $('#aiModel').value.trim() || (local ? 'qwen2.5:3b' : DEFAULT_MODEL);
-  c.key = $('#aiKey').value.trim();
-  c.local = local;
-  const se = $('#searchEnabled'), sk = $('#searchKey');
-  if(se) c.searchOn = se.checked;
-  if(sk) c.searchKey = sk.value.trim();
-  if(c.enabled && !c.key && !local){ aiMsg('在线接口需要填写你自己的 API Key；用本机 Ollama 不用', 'err'); return; }
-  if(!/^https?:\/\//.test(c.url)){ aiMsg('接口地址要以 http:// 或 https:// 开头', 'err'); return; }
-  setAI(c);
-  $('#aiUrl').value = c.url;
-  $('#aiModel').value = c.model;
-  refreshAIStatus();
-  const searching = c.searchOn && c.searchKey;
-  aiMsg(c.enabled
-    ? (local ? '已启用本地模型' : '已保存并启用大模型') + (searching ? '，联网搜索也已开启，去提问即可' : '，去提问即可')
-    : (searching ? '已开启联网搜索（未接大模型时会直接给搜索结果卡）' : '已保存（当前未启用，仍用本地知识库）'), 'ok');
-});
-const aiTestBtn = $('#aiTest');
-if(aiTestBtn) aiTestBtn.addEventListener('click', async ()=>{
-  const url = $('#aiUrl').value.trim() || AI_ENDPOINT_HINT;
-  const local = isLocalUrl(url);
-  const model = $('#aiModel').value.trim() || (local ? 'qwen2.5:3b' : DEFAULT_MODEL);
-  const key = $('#aiKey').value.trim();
-  if(!key && !local){ aiMsg('在线接口需要填写 API Key', 'err'); return; }
-  if(!/^https?:\/\//.test(url)){ aiMsg('接口地址要以 http:// 或 https:// 开头', 'err'); return; }
-  const old = aiTestBtn.textContent;
-  aiTestBtn.disabled = true; aiTestBtn.textContent = '测试中…';
-  aiMsg(local ? '正在请求本机模型（首次加载可能稍慢）…' : '正在请求模型，请稍候…');
-  try{
-    const t = await callLLM('请只回复：连接成功', [], '', {url,model,key,local});
-    aiMsg('连接成功。模型回复：' + String(t).slice(0,40), 'ok');
-  }catch(e){
-    aiMsg('连接失败：' + String(e && e.message || e).slice(0,150), 'err');
-  }
-  aiTestBtn.disabled = false; aiTestBtn.textContent = old;
-});
-const aiLocalBtn = $('#aiLocal');
-if(aiLocalBtn) aiLocalBtn.addEventListener('click', async ()=>{
-  aiMsg('正在检测本机模型服务…');
-  const model = await probeLocal(3000);
-  if(model){
-    $('#aiUrl').value = 'http://127.0.0.1:11434/v1/chat/completions';
-    $('#aiModel').value = model;
-    $('#aiEnabled').checked = true;
-    aiMsg('检测到本机模型：' + model + '。点“保存并启用”就能免费用它回答', 'ok');
-  }else{
-    aiMsg('没检测到本机模型服务；也可以直接填云端接口地址和 Key（如 DeepSeek、通义千问等）', 'err');
-  }
-});
-const aiClearBtn = $('#aiClear');
-if(aiClearBtn) aiClearBtn.addEventListener('click', ()=>{
-  try{ sessionStorage.removeItem(AI_KEY); localStorage.removeItem(AI_KEY); }catch(e){}
-  $('#aiEnabled').checked = false;
-  $('#aiUrl').value = ''; $('#aiModel').value = ''; $('#aiKey').value = '';
-  const se = $('#searchEnabled'), sk = $('#searchKey');
-  if(se) se.checked = false;
-  if(sk) sk.value = '';
-  refreshAIStatus();
-  aiMsg('已清除本机保存的配置（含搜索 Key）', 'ok');
-});
-const searchTestBtn = $('#searchTest');
-if(searchTestBtn) searchTestBtn.addEventListener('click', async ()=>{
-  const key = $('#searchKey').value.trim();
-  if(!key){ aiMsg('先填博查 API Key 再测试', 'err'); return; }
-  const old = searchTestBtn.textContent;
-  searchTestBtn.disabled = true; searchTestBtn.textContent = '搜索中…';
-  aiMsg('正在测试博查搜索…');
-  try{
-    const rs = await bochaSearch('郑州升达经贸管理学院', {searchKey:key});
-    aiMsg('搜索成功，返回 ' + rs.length + ' 条结果，首条来自：' + (rs[0].site || hostOf(rs[0].url) || '网页'), 'ok');
-  }catch(e){
-    aiMsg('搜索失败：' + String(e && e.message || e).slice(0,130) + '（若提示跨域/网络，换浏览器或需要时再加中转）', 'err');
-  }
-  searchTestBtn.disabled = false; searchTestBtn.textContent = old;
-});
 
 /* =============================================================
    心理支持：30 秒呼吸放松（4-7-8）——给情绪上头时一个能马上做的事
@@ -3189,7 +2993,8 @@ refreshSuggest();
 appendGreetingOnce();
 renderGuide();
 renderMiss();
-initLocalAI();
+refreshAIStatus();
+
 
 /* 按锚点恢复视图；带 ?q= 的链接直接重放问答 */
 const qm = (location.hash||'').match(/q=([^&]+)/);
