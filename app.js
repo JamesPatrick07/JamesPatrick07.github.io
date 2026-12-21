@@ -1744,16 +1744,24 @@ const TELEAI_KEY = 'sk-rya8HDaXLb0PrH3VE9DVsGB1h8YpIHiKCvfcgbTGNx7wvTMI5DUj';
 const GATEWAY_URL = 'http://127.0.0.1:8650/v1/chat/completions';
 let _aiUrl = TELEAI_URL;   /* 探测到本机网关后自动切换 */
 (function probeGateway(){
-  const ctrl = new AbortController();
-  const t = setTimeout(()=>{ try{ ctrl.abort(); }catch(e){} }, 1600);
-  fetch('http://127.0.0.1:8650/health', {signal: ctrl.signal})
-    .then(r=> r.ok ? r.json() : null)
-    .then(d=>{
-      clearTimeout(t);
-      if(d && d.ok){ _aiUrl = GATEWAY_URL; }
-      refreshAIStatus();
-    })
-    .catch(()=>{ clearTimeout(t); });
+  /* 演示常有时序：先开网页、后开网关——本地页面自动重试（约 24 秒窗口），
+     网关中途启动也能接上；线上页面只探测一次，不反复请求。 */
+  const localPage = /^file:|^https?:\/\/(127\.0\.0\.1|localhost)/i.test(location.href);
+  const maxTries = localPage ? 8 : 1;
+  let tries = 0;
+  const tryOnce = ()=>{
+    const ctrl = new AbortController();
+    const t = setTimeout(()=>{ try{ ctrl.abort(); }catch(e){} }, 1600);
+    fetch('http://127.0.0.1:8650/health', {signal: ctrl.signal})
+      .then(r=> r.ok ? r.json() : null)
+      .then(d=>{
+        clearTimeout(t);
+        if(d && d.ok){ _aiUrl = GATEWAY_URL; refreshAIStatus(); return; }
+        if(++tries < maxTries) setTimeout(tryOnce, 3000);
+      })
+      .catch(()=>{ clearTimeout(t); if(++tries < maxTries) setTimeout(tryOnce, 3000); });
+  };
+  tryOnce();
 })();
 function getAI(){
   return { enabled:true, url:_aiUrl, model:TELEAI_MODEL, key:TELEAI_KEY, local:false };
