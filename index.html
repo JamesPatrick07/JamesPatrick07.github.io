@@ -333,6 +333,9 @@ ul,ol{margin:0;padding:0;list-style:none}
 .chat-suggest{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px;flex-shrink:0;max-height:92px;overflow-y:auto}
 .chat-suggest::-webkit-scrollbar{display:none}
 .chat-suggest .chip{white-space:nowrap;flex-shrink:0}
+.demo-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 20px 10px;flex-shrink:0}
+.demo-bar .chip{border-style:dashed;color:var(--ink)}
+.demo-tag{font-size:11px;font-weight:600;color:var(--red);white-space:nowrap;flex-shrink:0}
 .chat-input{display:flex;align-items:flex-end;gap:10px;padding:12px 16px;border-top:1px solid var(--line);background:#fff}
 .chat-input textarea{flex:1;border:none;outline:none;resize:none;font-family:inherit;font-size:14px;line-height:1.6;padding:10px 4px;max-height:120px;background:transparent;color:var(--ink)}
 .chat-input textarea::placeholder{color:#a5a5b0}
@@ -706,7 +709,7 @@ ul,ol{margin:0;padding:0;list-style:none}
 
 /* 打印：把办事指南打成一页纸带去窗口 */
 @media print{
-  .nav,.chat-suggest,.chat-input,.foot,.modal,.bg-decor,.map-tools,.rel,.chat-side,.chat-top,.chat-note,.psych-box{display:none!important}
+  .nav,.chat-suggest,.demo-bar,.chat-input,.foot,.modal,.bg-decor,.map-tools,.rel,.chat-side,.chat-top,.chat-note,.psych-box{display:none!important}
   .view{display:block!important}
   .guide-grid{grid-template-columns:1fr 1fr}
   .ans-src{background:#fff}
@@ -996,6 +999,13 @@ ul,ol{margin:0;padding:0;list-style:none}
       <div class="chat-body" id="chatBody" role="log" aria-live="polite" aria-relevant="additions"></div>
 
       <div class="chat-suggest" id="chatSuggest"></div>
+
+      <div class="demo-bar" id="demoBar">
+        <span class="demo-tag">演示快捷</span>
+        <button class="chip" data-ask="宿舍 23 号楼中通快递填哪个地址">① 本地命中 · 23号楼中通快递</button>
+        <button class="chip" data-ask="我现在好想死">② 安全阀 · 危机词拦截</button>
+        <button class="chip" data-ask="今天郑州天气怎么样">③ 联网实时 · 郑州天气</button>
+      </div>
 
       <form class="chat-input" id="chatForm">
         <textarea id="chatText" rows="1" placeholder="描述你要办的事，比如“学生证丢了怎么办”…"></textarea>
