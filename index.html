@@ -3802,21 +3802,23 @@ async function bochaSearch(q, cfg){
   cfg = cfg || getAI();
   const key = cfg.searchKey;
   if(!key) throw new Error('未配置博查搜索 Key');
-  /* 查询增强：补全学校全称 + 限定官网域名，避免搜到同名学校或无关新闻 */
+  /* 查询增强：升达/校园类才补全全称 + 限定官网域名；天气等外部实时问题不限站点，避免搜到校园旧页 */
   let eq = q;
   if(/升达/.test(q) && !/郑州升达经贸管理学院/.test(q)){
     eq = q.replace(/升达/g, '郑州升达经贸管理学院');
+    if(!/shengda\.edu\.cn/.test(eq)){
+      eq += ' site:shengda.edu.cn';
+    }
   }
-  if(!/shengda\.edu\.cn/.test(eq)){
-    eq += ' site:shengda.edu.cn';
-  }
+  /* 时效分级：天气这类“此刻”信息只收 24 小时内的网页，其余保持一个月 */
+  const fresh = /天气|气温|温度|下雨|下雪|降雨|降雪|预报|空气质量/.test(eq) ? 'oneDay' : 'oneMonth';
   const ctrl = new AbortController();
   const t = setTimeout(()=>{ try{ ctrl.abort(); }catch(e){} }, 8000);
   try{
     const res = await fetch(corsUrl(cfg.searchUrl || BOCHA_URL), {
       method:'POST',
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-      body: JSON.stringify({query:eq, summary:true, count:6, freshness:'oneMonth'}),
+      body: JSON.stringify({query:eq, summary:true, count:6, freshness: fresh}),
       signal: ctrl.signal
     });
     if(!res.ok){
