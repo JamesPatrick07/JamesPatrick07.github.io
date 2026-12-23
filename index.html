@@ -3784,13 +3784,21 @@ async function bochaSearch(q, cfg){
   cfg = cfg || getAI();
   const key = cfg.searchKey;
   if(!key) throw new Error('未配置博查搜索 Key');
+  /* 查询增强：补全学校全称 + 限定官网域名，避免搜到同名学校或无关新闻 */
+  let eq = q;
+  if(/升达/.test(q) && !/郑州升达经贸管理学院/.test(q)){
+    eq = q.replace(/升达/g, '郑州升达经贸管理学院');
+  }
+  if(!/shengda\.edu\.cn/.test(eq)){
+    eq += ' site:shengda.edu.cn';
+  }
   const ctrl = new AbortController();
   const t = setTimeout(()=>{ try{ ctrl.abort(); }catch(e){} }, 8000);
   try{
     const res = await fetch(cfg.searchUrl || BOCHA_URL, {
       method:'POST',
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-      body: JSON.stringify({query:q, summary:true, count:6, freshness:'noLimit'}),
+      body: JSON.stringify({query:eq, summary:true, count:6, freshness:'oneMonth'}),
       signal: ctrl.signal
     });
     if(!res.ok){
