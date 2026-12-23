@@ -3201,6 +3201,14 @@ function aiThinking(){
   return ()=>el.remove();
 }
 /* 模式：polish＝本地已命中，模型仅改写润色；fallback＝本地未命中，模型兑底回答 */
+/* 公网访问时自动走 CORS 代理，避免浏览器跨域拦截 */
+const CORS_PROXY = 'https://corsproxy.io/?';
+function corsUrl(url){
+  if(location.protocol === 'file:') return url;          // 本地文件直连
+  if(/127\.0\.0\.1|localhost/i.test(url)) return url;   // 本机模型直连
+  return CORS_PROXY + encodeURIComponent(url);
+}
+
 async function callLLM(question, ctxItems, specialText, override, opts){
   const cfg = Object.assign({}, getAI(), override||{});
   const mode = (opts && opts.mode) || 'fallback';
@@ -3272,7 +3280,7 @@ const ctrl = new AbortController();
   if(cfg.key) headers['Authorization'] = 'Bearer ' + cfg.key;
   let res;
   try{
-    res = await fetch(cfg.url, {
+    res = await fetch(corsUrl(cfg.url), {
       method:'POST',
       headers: headers,
       body: JSON.stringify({
@@ -3795,7 +3803,7 @@ async function bochaSearch(q, cfg){
   const ctrl = new AbortController();
   const t = setTimeout(()=>{ try{ ctrl.abort(); }catch(e){} }, 8000);
   try{
-    const res = await fetch(cfg.searchUrl || BOCHA_URL, {
+    const res = await fetch(corsUrl(cfg.searchUrl || BOCHA_URL), {
       method:'POST',
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
       body: JSON.stringify({query:eq, summary:true, count:6, freshness:'oneMonth'}),
