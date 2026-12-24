@@ -3058,13 +3058,12 @@ function aiThinking(){
   return ()=>el.remove();
 }
 /* 模式：polish＝本地已命中，模型仅改写润色；fallback＝本地未命中，模型兑底回答 */
-/* 公网访问时自动走 CORS 代理，避免浏览器跨域拦截 */
-const CORS_PROXY = 'https://corsproxy.io/?';
+/* 实测硅基流动/博查均原生开放 CORS（ACAO:*，支持 POST+Authorization），公网页面直连即可，无需代理 */
 function corsUrl(url){
-  if(location.protocol === 'file:') return url;          // 本地文件直连
-  if(/127\.0\.0\.1|localhost/i.test(url)) return url;   // 本机模型直连
-  return CORS_PROXY + encodeURIComponent(url);
+  return url;
 }
+/* 搜索结果外链只允许 http/https，防止 javascript: 等协议注入 */
+function safeUrl(u){ return /^https?:\/\//i.test(String(u||'')) ? u : '#'; }
 async function callLLM(question, ctxItems, specialText, override, opts){
   const cfg = Object.assign({}, getAI(), override||{});
   const mode = (opts && opts.mode) || 'fallback';
@@ -3675,7 +3674,7 @@ function hostOf(u){
 }
 function searchResultsCardHtml(q, results){
   const rows = results.slice(0,5).map(r=>`
-    <li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a>${r.site?`<span class="sr-site">${esc(r.site)}</span>`:''}
+    <li><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.title)}</a>${r.site?`<span class="sr-site">${esc(r.site)}</span>`:''}
     <p>${esc(r.snip.slice(0,110))}${r.snip.length>110?'…':''}</p></li>`).join('');
   return `<div class="ans">
     <div class="ans-head"><span class="ans-tag" style="color:#3e6be0;background:var(--blue-soft)">联网搜索</span><h4>搜到 ${results.length} 条关于「${esc(q.slice(0,20))}」的结果</h4></div>
@@ -3685,7 +3684,7 @@ function searchResultsCardHtml(q, results){
 }
 function appendSources(results){
   if(!results || !results.length) return;
-  const links = results.slice(0,4).map(r=>`<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.site || hostOf(r.url) || r.title.slice(0,24))}</a>`).filter(x=>x.indexOf('href')>=0).join(' · ');
+  const links = results.slice(0,4).map(r=>`<a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.site || hostOf(r.url) || r.title.slice(0,24))}</a>`).filter(x=>x.indexOf('href')>=0).join(' · ');
   addBotHtml(`<div class="ans polish src-links">
     <div class="ans-head"><span class="ans-tag" style="color:#3e6be0;background:var(--blue-soft)">搜索来源</span><h4>以上信息来自这些网页</h4></div>
     <div class="ans-body" style="padding:12px 18px"><p style="font-size:12.5px">${links}</p></div>
